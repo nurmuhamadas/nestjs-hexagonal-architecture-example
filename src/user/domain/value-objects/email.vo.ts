@@ -1,9 +1,11 @@
+import { InvalidEmailError } from "../errors/domain.error"
+
 export class Email {
   private readonly value: string
 
   constructor(email: string) {
     if (!this.isValidEmail(email)) {
-      throw new Error("Invalid email")
+      throw new InvalidEmailError(email)
     }
     this.value = email
   }

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common"
 
-import { User } from "src/user/domain/entities/user.entity"
-
+import { User } from "../../domain/entities/user.entity"
+import { DuplicateEmailError } from "../../domain/errors/domain.error"
 import { USER_REPOSITORY, UserRepositoryPort } from "../ports/user.repository"
 
 export interface CreateUserDto {
@@ -19,7 +19,7 @@ export class CreateUserUseCase {
   async execute(user: CreateUserDto): Promise<User> {
     const existingUser = await this.userRepository.findByEmail(user.email)
     if (existingUser) {
-      throw new Error("User already exists")
+      throw new DuplicateEmailError(user.email)
     }
 
     return this.userRepository.save(User.create(user.name, user.email))

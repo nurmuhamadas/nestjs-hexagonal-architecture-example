@@ -1,3 +1,4 @@
+import { InvalidNameError } from "../errors/domain.error"
 import { Email } from "../value-objects/email.vo"
 import { UserId } from "../value-objects/user-id.vo"
 
@@ -12,7 +13,7 @@ export class User {
 
   static create(name: string, email: string): User {
     if (!name || name.trim().length < 2) {
-      throw new Error("Name is required and must be at least 2 characters long")
+      throw new InvalidNameError(name || "")
     }
 
     return new User(
@@ -46,7 +47,7 @@ export class User {
 
   updateName(name: string): void {
     if (!name || name.trim().length < 2) {
-      throw new Error("Name is required and must be at least 2 characters long")
+      throw new InvalidNameError(name || "")
     }
 
     this.name = name

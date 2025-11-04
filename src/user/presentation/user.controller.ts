@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  UseFilters,
 } from "@nestjs/common"
 
 import {
@@ -21,7 +22,10 @@ import {
 } from "../application/use-cases/update-user.use-case"
 import { User } from "../domain/entities/user.entity"
 
+import { UserExceptionFilter } from "./errors/user-exception.filter"
+
 @Controller("users")
+@UseFilters(UserExceptionFilter)
 export class UserController {
   constructor(
     private readonly createUserUseCase: CreateUserUseCase,
