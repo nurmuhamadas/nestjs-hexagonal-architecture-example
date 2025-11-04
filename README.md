@@ -93,6 +93,8 @@ src/
 ├── app.module.ts                   # Root application module
 └── user/                          # User bounded context
     ├── application/               # Application layer
+    │   ├── errors/                # Error handling
+    │   │   └── user-application.error.ts # Error translation system
     │   ├── ports/                 # Interfaces (Ports)
     │   │   └── user.repository.ts # Repository interface
     │   └── use-cases/             # Business use cases
@@ -104,6 +106,8 @@ src/
     ├── domain/                    # Domain layer (Core)
     │   ├── entities/              # Domain entities
     │   │   └── user.entity.ts     # User entity with business logic
+    │   ├── errors/                # Domain errors
+    │   │   └── domain.error.ts    # Error hierarchy
     │   └── value-objects/         # Value objects
     │       ├── email.vo.ts        # Email validation
     │       └── user-id.vo.ts      # User ID generation
@@ -111,6 +115,8 @@ src/
     │   └── adapters/              # External implementations
     │       └── in-memory-user.repository.ts # Repository implementation
     └── presentation/              # Presentation layer
+        ├── errors/                # Exception handling
+        │   └── user-exception.filter.ts # HTTP exception filter
         └── controllers/           # HTTP controllers
             └── user.controller.ts # REST API endpoints
 ```
@@ -135,6 +141,13 @@ src/
 - **Single responsibility** for each use case
 - **Transaction boundaries** clearly defined
 
+### ⚠️ **Comprehensive Error Handling**
+
+- **Domain-driven error hierarchy** with structured error classes
+- **Error translation system** for HTTP-appropriate responses
+- **Exception filtering** for consistent error handling across the API
+- **Structured error responses** with status codes, messages, and detailed context
+
 ### 📱 **RESTful API**
 
 - Complete CRUD operations
@@ -152,6 +165,124 @@ src/
 - **Mockable dependencies** through interfaces
 - **Unit testing** friendly design
 - **Integration testing** support
+
+## ⚠️ Error Handling Architecture
+
+### Domain Error Hierarchy
+
+The implementation follows a structured error hierarchy that promotes consistent error handling:
+
+```typescript
+// Base domain error class
+export abstract class DomainError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = this.constructor.name
+  }
+}
+
+// Specialized error types
+export class ValidationError extends DomainError
+export class BusinessRuleError extends DomainError
+export class DuplicateEmailError extends BusinessRuleError
+export class InvalidEmailError extends ValidationError
+export class InvalidNameError extends ValidationError
+```
+
+### Error Translation System
+
+The `UserErrorTranslator` class provides a centralized system for translating domain errors to HTTP-appropriate responses:
+
+```typescript
+export class UserErrorTranslator {
+  static translate(error: Error): UserApplicationError {
+    if (error instanceof DuplicateEmailError) {
+      return {
+        message: error.message,
+        code: "DUPLICATE_EMAIL",
+        statusCode: 409, // Conflict
+        details: { email: error.message.split(" ").pop() },
+      }
+    }
+
+    if (error instanceof ValidationError) {
+      if (error.message.includes("email")) {
+        return {
+          message: "Invalid email format",
+          code: "INVALID_EMAIL",
+          statusCode: 400, // Bad Request
+          details: { field: "email" },
+        }
+      }
+      // ... more translations
+    }
+
+    // Generic server error
+    return {
+      message: "Internal server error",
+      code: "INTERNAL_ERROR",
+      statusCode: 500, // Internal Server Error
+    }
+  }
+}
+```
+
+### Exception Filtering
+
+The `UserExceptionFilter` provides a comprehensive exception handling strategy for the presentation layer:
+
+```typescript
+@Catch()
+export class UserExceptionFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost) {
+    // Handle existing HttpException instances
+    if (exception instanceof HttpException) {
+      // Standard NestJS error handling
+      return
+    }
+
+    // Handle domain errors with translation
+    let applicationError: UserApplicationError
+
+    if (exception instanceof DomainError) {
+      applicationError = UserErrorTranslator.translate(exception)
+    } else if (exception instanceof Error) {
+      // Handle generic errors as internal server errors
+      applicationError = UserErrorTranslator.translate(exception)
+    } else {
+      // Handle unknown errors gracefully
+      applicationError = {
+        message: "An unexpected error occurred",
+        code: "UNKNOWN_ERROR",
+        statusCode: 500,
+      }
+    }
+
+    // Return structured error response
+    response.status(applicationError.statusCode).json({
+      statusCode: applicationError.statusCode,
+      timestamp: new Date().toISOString(),
+      message: applicationError.message,
+      error: applicationError.code,
+      ...(applicationError.details && { details: applicationError.details }),
+    })
+  }
+}
+```
+
+### Error Response Format
+
+All error responses follow a consistent structure:
+
+```json
+{
+  "statusCode": 400,
+  "timestamp": "2025-11-04T09:25:51.351Z",
+  "message": "Invalid email format",
+  "error": "INVALID_EMAIL",
+  "details": { "field": "email" }
+}
+```
 
 ## 🚀 Getting Started
 
@@ -383,33 +514,61 @@ http://localhost:3000
 
 ### Error Responses
 
-#### 400 Bad Request
+All error responses follow a consistent format with the error handling system:
+
+#### 400 Bad Request (Validation Errors)
 
 ```json
 {
   "statusCode": 400,
-  "message": "Name is required and must be at least 2 characters long",
-  "error": "Bad Request"
+  "timestamp": "2025-11-04T09:25:51.351Z",
+  "message": "Invalid email format",
+  "error": "INVALID_EMAIL",
+  "details": { "field": "email" }
 }
 ```
-
-#### 404 Not Found
 
 ```json
 {
-  "statusCode": 404,
-  "message": "User not found",
-  "error": "Not Found"
+  "statusCode": 400,
+  "timestamp": "2025-11-04T09:25:51.351Z",
+  "message": "Invalid name: J. Name must be at least 2 characters long",
+  "error": "INVALID_NAME",
+  "details": { "field": "name" }
 }
 ```
 
-#### 409 Conflict
+#### 409 Conflict (Business Rule Violations)
 
 ```json
 {
   "statusCode": 409,
-  "message": "User already exists",
-  "error": "Conflict"
+  "timestamp": "2025-11-04T09:25:51.351Z",
+  "message": "User with email john@example.com already exists",
+  "error": "DUPLICATE_EMAIL",
+  "details": { "email": "john@example.com" }
+}
+```
+
+#### 500 Internal Server Error
+
+```json
+{
+  "statusCode": 500,
+  "timestamp": "2025-11-04T09:25:51.351Z",
+  "message": "Internal server error",
+  "error": "INTERNAL_ERROR"
+}
+```
+
+#### Unknown Error Fallback
+
+```json
+{
+  "statusCode": 500,
+  "timestamp": "2025-11-04T09:25:51.351Z",
+  "message": "An unexpected error occurred",
+  "error": "UNKNOWN_ERROR"
 }
 ```
 
